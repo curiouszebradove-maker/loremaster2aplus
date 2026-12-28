@@ -1,0 +1,11 @@
+{
+  "name": "Loremaster II+",
+  "short_name": "Loremaster II+",
+  "description": "Offline-capable study manager and weekly planner ported from R Shiny.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#006DAE",
+  "icons": []
+}
