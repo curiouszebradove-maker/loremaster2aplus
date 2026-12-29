@@ -4,8 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#006DAE" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>Loremaster II+</title>
   <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -47,7 +50,10 @@
       </label>
 
       <div class="form-group">
-        <label class="form-label" for="topicPicker">Topic</label>
+        <div class="label-action-row">
+          <label class="form-label" for="topicPicker">Topic</label>
+          <button id="archiveTopicBtn" class="link-btn" type="button" title="Archive selected topic">Archive</button>
+        </div>
         <select id="topicPicker" class="form-select">
           <option value="">Pick a previous topic…</option>
           <option value="__new__">+ New topic…</option>
@@ -56,7 +62,10 @@
       </div>
 
       <div class="form-group">
-        <label class="form-label" for="locationPicker">Location</label>
+        <div class="label-action-row">
+          <label class="form-label" for="locationPicker">Location</label>
+          <button id="archiveLocationBtn" class="link-btn" type="button" title="Archive selected location">Archive</button>
+        </div>
         <select id="locationPicker" class="form-select">
           <option value="">Pick a previous location…</option>
           <option value="__new__">+ New location…</option>
@@ -90,6 +99,7 @@
       </div>
 
       <button id="saveLoreBtn" class="btn btn-primary btn-block" type="button">Save Lore</button>
+      <div id="pendingExportBadge" class="pending-badge synced" aria-live="polite">Data backed up</div>
 
       <!-- Collapsible Sync Dropdown -->
       <details class="sync-menu">
@@ -203,6 +213,7 @@
           <div class="chart-box">
             <canvas id="locationFocusCanvas" class="chart-canvas md"></canvas>
           </div>
+          <div id="locationFocusLegend" class="legend-row"></div>
         </div>
 
         <!-- Tab 4: Weekly Plan -->
