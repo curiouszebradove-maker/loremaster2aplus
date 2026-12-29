@@ -26,8 +26,7 @@
 
   // --- Utilities ---
   function todayISO() {
-    const d = new Date();
-    return toISODate(d);
+    return toISODate(new Date());
   }
 
   function toISODate(d) {
@@ -53,7 +52,7 @@
 
   function floorWeekMonday(iso) {
     const d = parseISODate(iso) || new Date();
-    const day = d.getDay(); // 0=Sun, 1=Mon
+    const day = d.getDay();
     const diff = day === 0 ? -6 : 1 - day;
     d.setDate(d.getDate() + diff);
     return toISODate(d);
@@ -73,10 +72,9 @@
     const da = parseISODate(a);
     const db = parseISODate(b);
     if (!da || !db) return 0;
-    const msPerDay = 86400000;
     const ua = Date.UTC(da.getFullYear(), da.getMonth(), da.getDate());
     const ub = Date.UTC(db.getFullYear(), db.getMonth(), db.getDate());
-    return Math.round((ua - ub) / msPerDay);
+    return Math.round((ua - ub) / 86400000);
   }
 
   function formatShortDate(iso, withYear = false) {
@@ -123,12 +121,12 @@
     return `${hh}:${mm}:${ss}`;
   }
 
-  function topicKey(t) {
+  function normKey(t) {
     return String(t || '').trim().toLowerCase();
   }
 
-  function topicColor(topic, allTopics) {
-    const idx = allTopics.indexOf(topic);
+  function colorFor(label, allLabels) {
+    const idx = allLabels.indexOf(label);
     return TOPIC_PALETTE[(idx >= 0 ? idx : 0) % TOPIC_PALETTE.length];
   }
 
@@ -142,9 +140,7 @@
     el.className = `toast ${type}`;
     el.textContent = msg;
     container.appendChild(el);
-    setTimeout(() => {
-      el.remove();
-    }, 3200);
+    setTimeout(() => el.remove(), 3200);
   }
 
   // --- Persistence (JSON in localStorage) ---
@@ -315,12 +311,8 @@
       const endD = [plus6, ...valid].sort().slice(-1)[0];
       return [startD, endD];
     }
-    if (windowName === 'This Month') {
-      return [floorMonth(today), maxD];
-    }
-    if (windowName === 'This Year') {
-      return [floorYear(today), maxD];
-    }
+    if (windowName === 'This Month') return [floorMonth(today), maxD];
+    if (windowName === 'This Year') return [floorYear(today), maxD];
     return [minD, maxD];
   }
 
@@ -340,7 +332,7 @@
         cur = addDays(cur, 7);
       }
     } else {
-      let d = parseISODate(floorMonth(startD));
+      const d = parseISODate(floorMonth(startD));
       const endM = floorMonth(endD);
       while (toISODate(d) <= endM && out.length < 120) {
         out.push(toISODate(d));
@@ -371,6 +363,7 @@
         return {
           ...r,
           topic: String(r.topic || '').trim(),
+          location: String(r.location || '').trim(),
           rawHours,
           weightHours,
           period
@@ -384,8 +377,7 @@
   }
 
   function getActiveWeekTag(ws) {
-    const thisWs = floorWeekMonday(todayISO());
-    const diffW = diffDays(ws, thisWs) / 7;
+    const diffW = diffDays(ws, floorWeekMonday(todayISO())) / 7;
     if (diffW === 0) return 'Current week';
     if (diffW === 1) return 'Next week';
     if (diffW > 1) return 'Upcoming';
@@ -401,32 +393,28 @@
     const wkPlan = state.plan.filter((p) => p.week_start === targetWeek);
     let wkActual = state.lore.filter((l) => l.date >= targetWeek && l.date <= weekEnd);
 
-    const plannedKeys = new Set(wkPlan.map((p) => topicKey(p.topic)).filter(Boolean));
+    const plannedKeys = new Set(wkPlan.map((p) => normKey(p.topic)).filter(Boolean));
     if (academicOnly) {
-      wkActual = wkActual.filter((l) => (l.category || '') === 'Academic' || plannedKeys.has(topicKey(l.topic)));
+      wkActual = wkActual.filter((l) => (l.category || '') === 'Academic' || plannedKeys.has(normKey(l.topic)));
     }
 
     const available = wkPlan.length > 0 && wkPlan[0].available_hours !== '' ? (Number(wkPlan[0].available_hours) || 0) : 0;
 
     const planMap = new Map();
-    for (const p of wkPlan) {
-      const k = topicKey(p.topic);
-      if (!k) continue;
-      if (!planMap.has(k)) {
-        planMap.set(k, { topic: String(p.topic).trim(), target_hours: 0 });
-      }
+    wkPlan.forEach((p) => {
+      const k = normKey(p.topic);
+      if (!k) return;
+      if (!planMap.has(k)) planMap.set(k, { topic: String(p.topic).trim(), target_hours: 0 });
       planMap.get(k).target_hours += Number(p.target_hours) || 0;
-    }
+    });
 
     const actualMap = new Map();
-    for (const l of wkActual) {
-      const k = topicKey(l.topic);
-      if (!k) continue;
-      if (!actualMap.has(k)) {
-        actualMap.set(k, { topic: String(l.topic).trim(), actual_hours: 0 });
-      }
+    wkActual.forEach((l) => {
+      const k = normKey(l.topic);
+      if (!k) return;
+      if (!actualMap.has(k)) actualMap.set(k, { topic: String(l.topic).trim(), actual_hours: 0 });
       actualMap.get(k).actual_hours += (Number(l.duration) || 0) / 60;
-    }
+    });
 
     const allKeys = new Set([...planMap.keys(), ...actualMap.keys()]);
     const data = [];
@@ -443,13 +431,9 @@
       else if (actual > 0) status = 'In progress';
 
       let bar_label = '';
-      if (target === 0) {
-        bar_label = `${round1(actual)}h (unplanned)`;
-      } else if (actual >= target) {
-        bar_label = `${round1(actual)} / ${round1(target)}h (+${round1(actual - target)}h)`;
-      } else {
-        bar_label = `${round1(actual)} / ${round1(target)}h (${round1(remaining)}h left)`;
-      }
+      if (target === 0) bar_label = `${round1(actual)}h (unplanned)`;
+      else if (actual >= target) bar_label = `${round1(actual)} / ${round1(target)}h (+${round1(actual - target)}h)`;
+      else bar_label = `${round1(actual)} / ${round1(target)}h (${round1(remaining)}h left)`;
 
       data.push({
         topic_key: k,
@@ -472,20 +456,92 @@
     };
   }
 
-  // --- Topic Datalist ---
-  function refreshTopicOptions() {
-    const ws = getActiveWeekStart();
-    const set = new Set();
-    state.projects.filter((p) => p.status === 'active').forEach((p) => set.add(String(p.name || '').trim()));
-    state.plan.filter((p) => p.week_start === ws).forEach((p) => set.add(String(p.topic || '').trim()));
-    state.lore.forEach((l) => set.add(String(l.topic || '').trim()));
+  // --- Topic & Location Pickers (Select previous OR type new) ---
+  function getPickerValue(selectId, inputId) {
+    const sel = document.getElementById(selectId);
+    const inp = document.getElementById(inputId);
+    if (sel.value === '__new__') return String(inp.value || '').trim();
+    return String(sel.value || '').trim();
+  }
 
-    const dl = document.getElementById('topicOptions');
-    dl.innerHTML = '';
-    [...set].filter(Boolean).sort().forEach((t) => {
+  function populatePicker(selectId, inputId, items, emptyLabel, newLabel) {
+    const sel = document.getElementById(selectId);
+    const inp = document.getElementById(inputId);
+    const prevSel = sel.value;
+
+    // Deduplicate case-insensitively while preserving order
+    const seen = new Set();
+    const clean = [];
+    items.forEach((raw) => {
+      const s = String(raw || '').trim();
+      if (!s) return;
+      const k = normKey(s);
+      if (seen.has(k)) return;
+      seen.add(k);
+      clean.push(s);
+    });
+
+    sel.innerHTML = '';
+    const optEmpty = document.createElement('option');
+    optEmpty.value = '';
+    optEmpty.textContent = emptyLabel;
+    sel.appendChild(optEmpty);
+
+    clean.forEach((val) => {
       const opt = document.createElement('option');
-      opt.value = t;
-      dl.appendChild(opt);
+      opt.value = val;
+      opt.textContent = val;
+      sel.appendChild(opt);
+    });
+
+    const optNew = document.createElement('option');
+    optNew.value = '__new__';
+    optNew.textContent = newLabel;
+    sel.appendChild(optNew);
+
+    if (prevSel === '__new__') {
+      sel.value = '__new__';
+      inp.style.display = 'block';
+    } else if (prevSel && clean.includes(prevSel)) {
+      sel.value = prevSel;
+      inp.style.display = 'none';
+    } else {
+      sel.value = '';
+      inp.style.display = 'none';
+    }
+  }
+
+  function refreshPickers() {
+    const ws = getActiveWeekStart();
+    const topics = [
+      ...state.projects.filter((p) => p.status === 'active').map((p) => p.name),
+      ...state.plan.filter((p) => p.week_start === ws).map((p) => p.topic),
+      ...state.lore.map((l) => l.topic)
+    ];
+    populatePicker('topicPicker', 'inputTopic', topics, 'Pick a previous topic…', '+ New topic…');
+
+    // Sort locations by frequency descending, matching Shiny app
+    const locCounts = new Map();
+    state.lore.forEach((l) => {
+      const loc = String(l.location || '').trim();
+      if (!loc) return;
+      locCounts.set(loc, (locCounts.get(loc) || 0) + 1);
+    });
+    const sortedLocs = [...locCounts.entries()].sort((a, b) => b[1] - a[1]).map(([loc]) => loc);
+    populatePicker('locationPicker', 'inputLocation', sortedLocs, 'Pick a previous location…', '+ New location…');
+  }
+
+  function bindPicker(selectId, inputId) {
+    const sel = document.getElementById(selectId);
+    const inp = document.getElementById(inputId);
+    sel.addEventListener('change', () => {
+      if (sel.value === '__new__') {
+        inp.style.display = 'block';
+        inp.focus();
+      } else {
+        inp.style.display = 'none';
+        inp.value = '';
+      }
     });
   }
 
@@ -539,14 +595,21 @@
     });
   }
 
-  // --- Tab 1: Interactive Stacked Bar Chart ---
+  function median(arr) {
+    if (!arr.length) return 0;
+    const s = [...arr].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  // --- Tab 1: Interactive Stacked Bar Chart (Total vs Weighted toggle) ---
   let barHitBoxes = [];
 
   function drawBarPlot(df) {
     const canvas = document.getElementById('barCanvas');
     const win = document.getElementById('filterWindow').value;
     const gran = document.getElementById('filterGranularity').value;
-    const showRaw = document.getElementById('showRawToggle').checked;
+    const useWeighted = document.getElementById('useWeightedBarsToggle').checked;
 
     if (df.length === 0) {
       drawEmptyMessage(canvas, `No sessions logged for ${win}`);
@@ -563,18 +626,17 @@
     const byPeriod = grid.map((pd) => {
       const rows = df.filter((r) => r.period === pd);
       const topicMap = {};
-      let weighted = 0;
-      let raw = 0;
+      let total = 0;
       rows.forEach((r) => {
         if (!r.topic) return;
-        topicMap[r.topic] = (topicMap[r.topic] || 0) + r.weightHours;
-        weighted += r.weightHours;
-        raw += r.rawHours;
+        const val = useWeighted ? r.weightHours : r.rawHours;
+        topicMap[r.topic] = (topicMap[r.topic] || 0) + val;
+        total += val;
       });
-      return { period: pd, topicMap, weighted, raw };
+      return { period: pd, topicMap, total };
     });
 
-    const maxVal = Math.max(...byPeriod.map((p) => (showRaw ? Math.max(p.weighted, p.raw) : p.weighted)), 0.5);
+    const maxVal = Math.max(...byPeriod.map((p) => p.total), 0.5);
     const yMax = niceMax(maxVal);
 
     const { ctx, w, h } = setupCanvas(canvas);
@@ -582,11 +644,11 @@
     const cw = w - pad.left - pad.right;
     const ch = h - pad.top - pad.bottom;
 
-    // Title
+    const prefix = useWeighted ? 'Weighted hours studied:' : 'Hours studied:';
     ctx.fillStyle = '#212529';
     ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`Hours studied: ${win} (by ${gran})`, pad.left, 18);
+    ctx.fillText(`${prefix} ${win} (by ${gran})`, pad.left, 18);
 
     if (gran === 'Day' && grid.length <= 62) {
       ctx.fillStyle = '#6c757d';
@@ -594,16 +656,14 @@
       ctx.fillText('Shaded bands = Sat–Sun', pad.left, 34);
     }
 
-    // Y Grid
     ctx.strokeStyle = '#e9ecef';
     ctx.lineWidth = 1;
     ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.fillStyle = '#6c757d';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
-    const ticks = 5;
-    for (let i = 0; i <= ticks; i++) {
-      const val = (yMax / ticks) * i;
+    for (let i = 0; i <= 5; i++) {
+      const val = (yMax / 5) * i;
       const y = pad.top + ch - (val / yMax) * ch;
       ctx.beginPath();
       ctx.moveTo(pad.left, y);
@@ -615,7 +675,6 @@
     const slotW = cw / Math.max(grid.length, 1);
     const barW = Math.min(48, Math.max(4, slotW * 0.72));
 
-    // Weekend bands
     if (gran === 'Day' && grid.length <= 62) {
       byPeriod.forEach((b, i) => {
         const d = parseISODate(b.period);
@@ -626,39 +685,23 @@
       });
     }
 
-    // Bars
     barHitBoxes = [];
     byPeriod.forEach((b, i) => {
       const x = pad.left + i * slotW + (slotW - barW) / 2;
       let curY = pad.top + ch;
       topics.forEach((tp) => {
-        const wh = b.topicMap[tp] || 0;
-        if (wh > 0) {
-          const bh = (wh / yMax) * ch;
-          ctx.fillStyle = topicColor(tp, topics);
+        const v = b.topicMap[tp] || 0;
+        if (v > 0) {
+          const bh = (v / yMax) * ch;
+          ctx.fillStyle = colorFor(tp, topics);
           ctx.fillRect(x, curY - bh, barW, bh);
           curY -= bh;
         }
       });
 
-      if (showRaw && b.raw > 0) {
-        const rh = (b.raw / yMax) * ch;
-        ctx.save();
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = '#212529';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x, pad.top + ch - rh, barW, rh);
-        ctx.restore();
-      }
-
-      barHitBoxes.push({
-        x0: pad.left + i * slotW,
-        x1: pad.left + (i + 1) * slotW,
-        data: b
-      });
+      barHitBoxes.push({ x0: pad.left + i * slotW, x1: pad.left + (i + 1) * slotW, data: b, useWeighted });
     });
 
-    // X Axis labels
     ctx.fillStyle = '#495057';
     ctx.font = '10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
@@ -672,21 +715,18 @@
       else if (gran === 'Week') lbl = formatDayMonth(b.period);
       else lbl = formatMonthYear(b.period);
 
-      const lines = lbl.split('\n');
-      lines.forEach((ln, li) => {
+      lbl.split('\n').forEach((ln, li) => {
         ctx.fillText(ln, cx, pad.top + ch + 8 + li * 12);
       });
     });
 
-    // Baseline
     ctx.strokeStyle = '#adb5bd';
-    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(pad.left, pad.top + ch);
     ctx.lineTo(w - pad.right, pad.top + ch);
     ctx.stroke();
 
-    renderLegend('barLegend', topics.map((t) => ({ label: t, color: topicColor(t, topics) })));
+    renderLegend('barLegend', topics.map((t) => ({ label: t, color: colorFor(t, topics) })));
   }
 
   function setupBarHover() {
@@ -703,7 +743,7 @@
       }
       const d = hit.data;
       const parts = [`<strong>${formatShortDate(d.period, true)}</strong>`];
-      parts.push(`${d.weighted.toFixed(2)}h weighted | ${d.raw.toFixed(2)}h raw`);
+      parts.push(hit.useWeighted ? `${d.total.toFixed(2)}h weighted` : `${d.total.toFixed(2)}h total`);
       Object.entries(d.topicMap).forEach(([tp, val]) => {
         parts.push(`${tp}: ${val.toFixed(2)}h`);
       });
@@ -717,7 +757,7 @@
     });
   }
 
-  // --- Tab 2: Line Graph (Raw vs Weighted) ---
+  // --- Tab 2: Line Graph ---
   function drawLinePlot(df) {
     const canvas = document.getElementById('lineCanvas');
     const win = document.getElementById('filterWindow').value;
@@ -771,10 +811,8 @@
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       series.forEach((s, i) => {
-        const x = xAt(i);
-        const y = yAt(s[key]);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        if (i === 0) ctx.moveTo(xAt(i), yAt(s[key]));
+        else ctx.lineTo(xAt(i), yAt(s[key]));
       });
       ctx.stroke();
       ctx.fillStyle = color;
@@ -804,22 +842,22 @@
     ]);
   }
 
-  // --- Tab 3A: Total Study Time (Raw or Weighted) ---
-  function drawTotalTimePlot(df, canvasId, useWeighted) {
+  // --- Shared Bar Totals Helper (Topic or Location) ---
+  function drawGroupTimePlot(df, canvasId, field, title, emptyMsg, useWeighted) {
     const canvas = document.getElementById(canvasId);
-    const win = document.getElementById('filterWindow').value;
-    if (df.length === 0) {
-      drawEmptyMessage(canvas, `No sessions logged for ${win}`);
+    const map = new Map();
+    df.forEach((r) => {
+      const key = String(r[field] || '').trim();
+      if (!key) return;
+      map.set(key, (map.get(key) || 0) + (useWeighted ? r.weightHours : r.rawHours));
+    });
+    if (map.size === 0) {
+      drawEmptyMessage(canvas, emptyMsg);
       return;
     }
 
-    const map = new Map();
-    df.forEach((r) => {
-      if (!r.topic) return;
-      map.set(r.topic, (map.get(r.topic) || 0) + (useWeighted ? r.weightHours : r.rawHours));
-    });
-    const rows = [...map.entries()].map(([topic, value]) => ({ topic, value })).sort((a, b) => b.value - a.value);
-    const topics = rows.map((r) => r.topic);
+    const rows = [...map.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+    const labels = rows.map((r) => r.label);
     const yMax = niceMax(Math.max(...rows.map((r) => r.value), 0.5));
 
     const { ctx, w, h } = setupCanvas(canvas);
@@ -830,10 +868,7 @@
     ctx.fillStyle = '#212529';
     ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(
-      useWeighted ? `Total Weighted Study Time: ${win}` : `Total Study Time: ${win}`,
-      pad.left, 18
-    );
+    ctx.fillText(title, pad.left, 18);
 
     const slotW = cw / Math.max(rows.length, 1);
     const barW = Math.min(54, Math.max(12, slotW * 0.65));
@@ -842,7 +877,7 @@
       const x = pad.left + i * slotW + (slotW - barW) / 2;
       const bh = (r.value / yMax) * ch;
       const y = pad.top + ch - bh;
-      ctx.fillStyle = topicColor(r.topic, topics);
+      ctx.fillStyle = colorFor(r.label, labels);
       ctx.fillRect(x, y, barW, bh);
 
       ctx.fillStyle = '#212529';
@@ -852,7 +887,7 @@
 
       ctx.fillStyle = '#495057';
       ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      const lbl = r.topic.length > 14 ? r.topic.slice(0, 12) + '…' : r.topic;
+      const lbl = r.label.length > 14 ? r.label.slice(0, 12) + '…' : r.label;
       ctx.fillText(lbl, x + barW / 2, pad.top + ch + 14);
     });
 
@@ -863,32 +898,25 @@
     ctx.stroke();
   }
 
-  // --- Tab 3B: Focus Distribution by Topic ---
-  function median(arr) {
-    if (!arr.length) return 0;
-    const s = [...arr].sort((a, b) => a - b);
-    const mid = Math.floor(s.length / 2);
-    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-  }
-
-  function drawBeeswarmPlot(df) {
-    const canvas = document.getElementById('beeswarmCanvas');
-    const win = document.getElementById('filterWindow').value;
-    const valid = df.filter((r) => r.topic && r.focus !== '' && !Number.isNaN(Number(r.focus)));
+  // --- Shared Focus Beeswarm Helper (Topic or Location) ---
+  function drawGroupFocusPlot(df, canvasId, field, title, emptyMsg) {
+    const canvas = document.getElementById(canvasId);
+    const valid = df.filter((r) => String(r[field] || '').trim() && r.focus !== '' && !Number.isNaN(Number(r.focus)));
     if (valid.length === 0) {
-      drawEmptyMessage(canvas, `No focus sessions logged for ${win}`);
+      drawEmptyMessage(canvas, emptyMsg);
       return;
     }
 
-    const byTopic = new Map();
+    const byGroup = new Map();
     valid.forEach((r) => {
-      if (!byTopic.has(r.topic)) byTopic.set(r.topic, []);
-      byTopic.get(r.topic).push({ focus: Number(r.focus), rawHours: r.rawHours });
+      const key = String(r[field] || '').trim();
+      if (!byGroup.has(key)) byGroup.set(key, []);
+      byGroup.get(key).push({ focus: Number(r.focus), rawHours: r.rawHours });
     });
-    const ordered = [...byTopic.entries()]
-      .map(([topic, pts]) => ({ topic, pts, med: median(pts.map((p) => p.focus)) }))
+    const ordered = [...byGroup.entries()]
+      .map(([label, pts]) => ({ label, pts, med: median(pts.map((p) => p.focus)) }))
       .sort((a, b) => a.med - b.med);
-    const topics = ordered.map((o) => o.topic);
+    const labels = ordered.map((o) => o.label);
 
     const { ctx, w, h } = setupCanvas(canvas);
     const pad = { top: 46, right: 20, bottom: 50, left: 48 };
@@ -898,12 +926,11 @@
     ctx.fillStyle = '#212529';
     ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`Focus Distribution by Topic: ${win}`, pad.left, 18);
+    ctx.fillText(title, pad.left, 18);
     ctx.fillStyle = '#6c757d';
     ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.fillText('Ordered by median focus; bar = median', pad.left, 34);
 
-    // Y grid 0..5
     ctx.strokeStyle = '#e9ecef';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
@@ -920,9 +947,8 @@
     const slotW = cw / Math.max(ordered.length, 1);
     ordered.forEach((o, i) => {
       const cx = pad.left + i * slotW + slotW / 2;
-      const col = topicColor(o.topic, topics);
+      const col = colorFor(o.label, labels);
 
-      // Jitter points deterministically
       o.pts.forEach((p, j) => {
         const jitter = (((j * 37) % 11) - 5) * Math.min(4.5, slotW * 0.045);
         const y = pad.top + ch - (p.focus / 5.25) * ch;
@@ -935,7 +961,6 @@
       });
       ctx.globalAlpha = 1;
 
-      // Median bar
       const my = pad.top + ch - (o.med / 5.25) * ch;
       ctx.strokeStyle = '#212529';
       ctx.lineWidth = 2.5;
@@ -948,7 +973,7 @@
       ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const lbl = o.topic.length > 14 ? o.topic.slice(0, 12) + '…' : o.topic;
+      const lbl = o.label.length > 14 ? o.label.slice(0, 12) + '…' : o.label;
       ctx.fillText(lbl, cx, pad.top + ch + 10);
     });
   }
@@ -1010,7 +1035,6 @@
     ctx.stroke();
     ctx.restore();
 
-    // Quadrant labels
     ctx.fillStyle = '#6c757d';
     ctx.font = '10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.textAlign = 'right';
@@ -1023,7 +1047,7 @@
     rows.forEach((r) => {
       const px = xAt(r.raw);
       const py = yAt(r.eff);
-      ctx.fillStyle = topicColor(r.topic, topics);
+      ctx.fillStyle = colorFor(r.topic, topics);
       ctx.beginPath();
       ctx.arc(px, py, 6.5, 0, Math.PI * 2);
       ctx.fill();
@@ -1035,6 +1059,14 @@
   }
 
   // --- Tab 4: Weekly Plan ---
+  function escapeHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   function renderWeeklyPlan() {
     const ws = getActiveWeekStart();
     const label = getActiveWeekLabel(ws);
@@ -1043,7 +1075,6 @@
     const academicOnly = document.getElementById('filterAcademicOnly').checked;
     const wk = getWeekData(ws, academicOnly);
 
-    // KPIs
     const unalloc = wk.available - wk.allocated;
     const unallocColor = unalloc < 0 ? '#dc3545' : '#198754';
     document.getElementById('weeklyPlanKpis').innerHTML = `
@@ -1065,7 +1096,6 @@
       </div>
     `;
 
-    // Plot
     const canvas = document.getElementById('weeklyPlanCanvas');
     if (wk.data.length === 0) {
       drawEmptyMessage(canvas, `No weekly plan or logged sessions for ${label}.\nClick 'Edit Weekly Plan' to allocate your hours.`);
@@ -1130,7 +1160,6 @@
       ]);
     }
 
-    // Breakdown Table
     const wrap = document.getElementById('weeklyPlanTableWrap');
     if (wk.data.length === 0) {
       wrap.innerHTML = `<table class="data-table"><thead><tr><th>Note</th></tr></thead><tbody><tr><td>No planned or logged topics for this week yet.</td></tr></tbody></table>`;
@@ -1161,22 +1190,13 @@
       `;
     }
 
-    // Long-term projects progress bars
     renderProjectsProgressBars();
-  }
-
-  function escapeHtml(s) {
-    return String(s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
   }
 
   function getLoggedHoursByTopicKey() {
     const map = new Map();
     state.lore.forEach((l) => {
-      const k = topicKey(l.topic);
+      const k = normKey(l.topic);
       if (!k) return;
       map.set(k, (map.get(k) || 0) + (Number(l.duration) || 0) / 60);
     });
@@ -1192,7 +1212,7 @@
     }
     const loggedMap = getLoggedHoursByTopicKey();
     el.innerHTML = active.map((p) => {
-      const logged = loggedMap.get(topicKey(p.name)) || 0;
+      const logged = loggedMap.get(normKey(p.name)) || 0;
       const target = Math.max(Number(p.target_total_hours) || 0, 0);
       const pct = target > 0 ? (logged / target) * 100 : 0;
       const barPct = Math.min(Math.max(pct, 0), 100);
@@ -1216,21 +1236,31 @@
 
   // --- Full Re-render ---
   function renderAll() {
-    refreshTopicOptions();
+    refreshPickers();
     const df = getPreppedData();
+    const win = document.getElementById('filterWindow').value;
+
     if (state.activeTab === 'bar') drawBarPlot(df);
     if (state.activeTab === 'line') drawLinePlot(df);
     if (state.activeTab === 'diagnostics') {
-      drawTotalTimePlot(df, 'totalTimeCanvas', false);
       const showWt = document.getElementById('showWeightedTotalsToggle').checked;
       document.getElementById('weightedTimeWrap').style.display = showWt ? 'block' : 'none';
-      if (showWt) drawTotalTimePlot(df, 'weightedTimeCanvas', true);
-      drawBeeswarmPlot(df);
+      document.getElementById('locationWeightedWrap').style.display = showWt ? 'block' : 'none';
+
+      drawGroupTimePlot(df, 'totalTimeCanvas', 'topic', `Total Study Time: ${win}`, `No sessions logged for ${win}`, false);
+      if (showWt) {
+        drawGroupTimePlot(df, 'weightedTimeCanvas', 'topic', `Total Weighted Study Time: ${win}`, `No sessions logged for ${win}`, true);
+      }
+      drawGroupFocusPlot(df, 'beeswarmCanvas', 'topic', `Focus Distribution by Topic: ${win}`, `No focus sessions logged for ${win}`);
       drawQuadrantPlot(df);
+
+      drawGroupTimePlot(df, 'locationTimeCanvas', 'location', `Total Study Time by Location: ${win}`, `No locations logged for ${win}`, false);
+      if (showWt) {
+        drawGroupTimePlot(df, 'locationWeightedCanvas', 'location', `Total Weighted Time by Location: ${win}`, `No locations logged for ${win}`, true);
+      }
+      drawGroupFocusPlot(df, 'locationFocusCanvas', 'location', `Focus Distribution by Location: ${win}`, `No focus by location logged for ${win}`);
     }
-    if (state.activeTab === 'plan') {
-      renderWeeklyPlan();
-    }
+    if (state.activeTab === 'plan') renderWeeklyPlan();
   }
 
   // --- Stopwatch ---
@@ -1259,7 +1289,7 @@
       activeEl.innerHTML = `<p style="color:var(--muted); font-size:0.9rem;">No active projects yet. Add one above (like Accent Practice).</p>`;
     } else {
       activeEl.innerHTML = active.map((p) => {
-        const logged = loggedMap.get(topicKey(p.name)) || 0;
+        const logged = loggedMap.get(normKey(p.name)) || 0;
         return `
           <div class="proj-item-row">
             <div style="flex:2; min-width:160px;">
@@ -1374,16 +1404,14 @@
 
     container.querySelectorAll('.plan-topic-input').forEach((inp) => {
       inp.addEventListener('input', () => {
-        const rid = Number(inp.dataset.rid);
-        const item = state.draftTopics.find((x) => x.row_id === rid);
+        const item = state.draftTopics.find((x) => x.row_id === Number(inp.dataset.rid));
         if (item) item.topic = inp.value;
       });
     });
 
     container.querySelectorAll('.plan-hours-input').forEach((inp) => {
       inp.addEventListener('input', () => {
-        const rid = Number(inp.dataset.rid);
-        const item = state.draftTopics.find((x) => x.row_id === rid);
+        const item = state.draftTopics.find((x) => x.row_id === Number(inp.dataset.rid));
         if (item) item.target_hours = Math.max(Number(inp.value) || 0, 0);
         updateModalBudgetSummary();
       });
@@ -1402,13 +1430,14 @@
 
   // --- Wire Events ---
   function bindEvents() {
-    // Mobile sidebar toggle
     document.getElementById('sidebarToggleBtn').addEventListener('click', () => {
       document.getElementById('sidebarPanel').classList.toggle('collapsed-mobile');
       setTimeout(renderAll, 50);
     });
 
-    // Tabs
+    bindPicker('topicPicker', 'inputTopic');
+    bindPicker('locationPicker', 'inputLocation');
+
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
@@ -1420,12 +1449,10 @@
       });
     });
 
-    // Focus slider display
     document.getElementById('inputFocus').addEventListener('input', (e) => {
       document.getElementById('focusValLabel').textContent = e.target.value;
     });
 
-    // Stopwatch
     document.getElementById('swStart').addEventListener('click', () => {
       if (!state.swRunning) {
         if (state.swElapsedSec === 0) {
@@ -1473,10 +1500,14 @@
         updateStopwatchDisplay();
       }
 
+      const topicVal = getPickerValue('topicPicker', 'inputTopic');
+      const locationVal = getPickerValue('locationPicker', 'inputLocation');
+
       const newRow = {
         date: document.getElementById('inputDate').value || todayISO(),
         category: document.getElementById('inputIsAcademic').checked ? 'Academic' : 'Non-academic',
-        topic: String(document.getElementById('inputTopic').value || '').trim(),
+        topic: topicVal,
+        location: locationVal,
         task: String(document.getElementById('inputTask').value || '').trim(),
         startTime: normalizeStartTime(document.getElementById('inputStartTime').value),
         duration: dur,
@@ -1486,17 +1517,28 @@
 
       state.lore.push(newRow);
       saveState();
+
+      // If user typed a new topic/location, switch picker to it after refresh
       renderAll();
+      if (topicVal) {
+        document.getElementById('topicPicker').value = topicVal;
+        document.getElementById('inputTopic').style.display = 'none';
+        document.getElementById('inputTopic').value = '';
+      }
+      if (locationVal) {
+        document.getElementById('locationPicker').value = locationVal;
+        document.getElementById('inputLocation').style.display = 'none';
+        document.getElementById('inputLocation').value = '';
+      }
+
       toast('Session saved.', 'success');
     });
 
-    // Filters
-    ['filterWindow', 'filterGranularity', 'filterAcademicOnly', 'showRawToggle', 'showWeightedTotalsToggle']
+    ['filterWindow', 'filterGranularity', 'filterAcademicOnly', 'useWeightedBarsToggle', 'showWeightedTotalsToggle']
       .forEach((id) => {
         document.getElementById(id).addEventListener('change', renderAll);
       });
 
-    // Weekly Plan navigation
     document.getElementById('planWeekInput').addEventListener('change', renderAll);
     document.getElementById('planPrevWeekBtn').addEventListener('click', () => {
       document.getElementById('planWeekInput').value = addDays(getActiveWeekStart(), -7);
@@ -1530,7 +1572,7 @@
       syncProjectTargetsFromModal();
       const cat = document.getElementById('newProjCategory').value;
       const targetH = Math.max(Number(document.getElementById('newProjTarget').value) || 0, 0);
-      const existing = state.projects.find((p) => topicKey(p.name) === topicKey(nm));
+      const existing = state.projects.find((p) => normKey(p.name) === normKey(nm));
       if (existing) {
         existing.name = nm;
         existing.category = cat;
@@ -1539,9 +1581,8 @@
         existing.archived_week = '';
         toast('Updated & reactivated matching project.', 'success');
       } else {
-        const id = `proj_${Date.now()}_${Math.floor(Math.random() * 999)}`;
         state.projects.push({
-          project_id: id,
+          project_id: `proj_${Date.now()}_${Math.floor(Math.random() * 999)}`,
           name: nm,
           category: cat,
           target_total_hours: targetH,
@@ -1603,9 +1644,9 @@
         return;
       }
       state.draftTopics = state.draftTopics.filter((r) => String(r.topic || '').trim().length > 0);
-      const existing = new Set(state.draftTopics.map((r) => topicKey(r.topic)));
+      const existing = new Set(state.draftTopics.map((r) => normKey(r.topic)));
       activeProjs.forEach((p) => {
-        if (!existing.has(topicKey(p.name))) {
+        if (!existing.has(normKey(p.name))) {
           state.draftTopics.push({ row_id: state.draftNextId++, topic: p.name, target_hours: 0 });
         }
       });
@@ -1622,8 +1663,7 @@
       }
       const latest = prevWeeks[prevWeeks.length - 1];
       const rows = state.plan.filter((p) => p.week_start === latest);
-      const prevAvail = rows.length > 0 ? (Number(rows[0].available_hours) || 0) : 0;
-      document.getElementById('planAvailableInput').value = prevAvail;
+      document.getElementById('planAvailableInput').value = rows.length > 0 ? (Number(rows[0].available_hours) || 0) : 0;
       state.draftTopics = rows.map((r) => ({
         row_id: state.draftNextId++,
         topic: r.topic || '',
@@ -1640,7 +1680,7 @@
       state.draftTopics.forEach((r) => {
         const tp = String(r.topic || '').trim();
         if (!tp) return;
-        const k = topicKey(tp);
+        const k = normKey(tp);
         if (!merged.has(k)) merged.set(k, { topic: tp, target_hours: 0 });
         merged.get(k).target_hours += Math.max(Number(r.target_hours) || 0, 0);
       });
@@ -1661,7 +1701,7 @@
 
     // --- Sync: CSV Export / Import (Replace Mode) ---
     document.getElementById('exportLoreCsv').addEventListener('click', () => {
-      const headers = ['date', 'category', 'topic', 'task', 'startTime', 'duration', 'focus', 'weightage'];
+      const headers = ['date', 'category', 'topic', 'location', 'task', 'startTime', 'duration', 'focus', 'weightage'];
       downloadFile('testLore.csv', toCSV(headers, state.lore, true));
       toast('Exported testLore.csv', 'success');
     });
@@ -1688,6 +1728,7 @@
           date: r.date || '',
           category: r.category && r.category.trim() ? r.category.trim() : 'Academic',
           topic: r.topic ? r.topic.trim() : '',
+          location: r.location ? r.location.trim() : '',
           task: r.task || '',
           startTime: normalizeStartTime(r.startTime || ''),
           duration: r.duration !== '' ? Number(r.duration) || 0 : 0,
@@ -1745,7 +1786,7 @@
       reader.readAsText(file);
     });
 
-    // JSON Backup Export / Import
+    // JSON Backup
     document.getElementById('exportJsonBackup').addEventListener('click', () => {
       const payload = JSON.stringify({
         exported_at: new Date().toISOString(),
@@ -1778,7 +1819,7 @@
       reader.readAsText(file);
     });
 
-    // Custom Banner PNG Uploader & Reset
+    // Banner Uploader & Reset
     document.getElementById('uploadBannerPng').addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -1807,9 +1848,9 @@
     document.getElementById('loadSampleBtn').addEventListener('click', () => {
       const ws = floorWeekMonday(todayISO());
       state.lore = [
-        { date: ws, category: 'Academic', topic: 'Anatomy', task: 'Upper limb lecture', startTime: '09:00:00', duration: 90, focus: 4, weightage: 1 },
-        { date: addDays(ws, 1), category: 'Academic', topic: 'Physiology', task: 'Cardiac cycle notes', startTime: '14:00:00', duration: 60, focus: 3.5, weightage: 1.1 },
-        { date: addDays(ws, 2), category: 'Non-academic', topic: 'Accent Practice', task: 'Shadowing drill', startTime: '19:30:00', duration: 45, focus: 4.5, weightage: 1 }
+        { date: ws, category: 'Academic', topic: 'Anatomy', location: 'Library', task: 'Upper limb lecture', startTime: '09:00:00', duration: 90, focus: 4, weightage: 1 },
+        { date: addDays(ws, 1), category: 'Academic', topic: 'Physiology', location: 'Home Desk', task: 'Cardiac cycle notes', startTime: '14:00:00', duration: 60, focus: 3.5, weightage: 1.1 },
+        { date: addDays(ws, 2), category: 'Non-academic', topic: 'Accent Practice', location: 'Home Desk', task: 'Shadowing drill', startTime: '19:30:00', duration: 45, focus: 4.5, weightage: 1 }
       ];
       state.plan = [
         { week_start: ws, topic: 'Anatomy', target_hours: 6, available_hours: 15 },
@@ -1838,7 +1879,6 @@
     setupBarHover();
   }
 
-  // --- Init ---
   function init() {
     document.getElementById('inputDate').value = todayISO();
     document.getElementById('planWeekInput').value = floorWeekMonday(todayISO());

@@ -47,9 +47,21 @@
       </label>
 
       <div class="form-group">
-        <label class="form-label" for="inputTopic">Topic</label>
-        <input id="inputTopic" class="form-control" type="text" list="topicOptions" placeholder="Pick or type a topic" autocomplete="off" />
-        <datalist id="topicOptions"></datalist>
+        <label class="form-label" for="topicPicker">Topic</label>
+        <select id="topicPicker" class="form-select">
+          <option value="">Pick a previous topic…</option>
+          <option value="__new__">+ New topic…</option>
+        </select>
+        <input id="inputTopic" class="form-control" type="text" placeholder="Type a new topic" autocomplete="off" style="display:none;" />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="locationPicker">Location</label>
+        <select id="locationPicker" class="form-select">
+          <option value="">Pick a previous location…</option>
+          <option value="__new__">+ New location…</option>
+        </select>
+        <input id="inputLocation" class="form-control" type="text" placeholder="Type a new location" autocomplete="off" style="display:none;" />
       </div>
 
       <div class="form-group">
@@ -143,9 +155,9 @@
 
         <!-- Tab 1: Bar graph -->
         <div id="tab-bar" class="tab-panel active">
-          <label class="switch-row" for="showRawToggle">
-            <input id="showRawToggle" class="switch-input" type="checkbox" checked />
-            <span>Show unweighted hours</span>
+          <label class="switch-row" for="useWeightedBarsToggle">
+            <input id="useWeightedBarsToggle" class="switch-input" type="checkbox" />
+            <span>Weighted hours</span>
           </label>
           <div class="chart-box">
             <canvas id="barCanvas" class="chart-canvas"></canvas>
@@ -180,6 +192,16 @@
           </div>
           <div class="chart-box">
             <canvas id="quadrantCanvas" class="chart-canvas md"></canvas>
+          </div>
+          <hr class="section-divider" />
+          <div class="chart-box">
+            <canvas id="locationTimeCanvas" class="chart-canvas sm"></canvas>
+          </div>
+          <div id="locationWeightedWrap" class="chart-box" style="display:none;">
+            <canvas id="locationWeightedCanvas" class="chart-canvas sm"></canvas>
+          </div>
+          <div class="chart-box">
+            <canvas id="locationFocusCanvas" class="chart-canvas md"></canvas>
           </div>
         </div>
 
